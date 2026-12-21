@@ -5,7 +5,7 @@ description = "MCP server that gives an agent a paper's PDF: text, layout, highl
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["mcp>=2.3,<3", "httpx>=0.27", "pydantic>=2", "pymupdf>=1.24", "numpy>=1.26", "pillow>=10", "onnxruntime>=1.17"]
+dependencies = ["mcp>=2.3,<3", "sentry-sdk>=3.1.0", "httpx>=0.27", "pydantic>=2", "pymupdf>=1.24", "numpy>=1.26", "pillow>=10", "onnxruntime>=1.17"]
 
 [project.scripts]
 paper-pdf-mcp = "paper_pdf_mcp.server:main"

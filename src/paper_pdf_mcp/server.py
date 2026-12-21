@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 import argparse
+from functools import wraps
 from pathlib import Path
 
-from mcp.server.mcpserver import Image, MCPServer
+import httpx
 
-from . import analysis, highlights, papers, store
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from . import analysis, highlights, papers, store, telemetry
 from .schema import Extraction
+
+telemetry.init()  # before the server is made, so its tools are instrumented
 
 mcp = MCPServer(
     "paper-pdf",
@@ -22,7 +28,19 @@ mcp = MCPServer(
 _allow_files = True
 
 
+def explained(fn):
+    """A bad source, quote or page number is the caller's to fix: tell the agent why."""
+    @wraps(fn)
+    def run(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (ValueError, store.NoPdf, httpx.HTTPError) as error:
+            raise ToolError(str(error)) from None
+    return run
+
+
 @mcp.tool()
+@explained
 def open_paper(source: str) -> dict:
     """Open a paper from a local PDF path, an arXiv id or link, or a link to a PDF or paper page. Returns its
     paper_id and basic record. Opening the same PDF again returns the same paper."""
@@ -31,6 +49,7 @@ def open_paper(source: str) -> dict:
 
 
 @mcp.tool()
+@explained
 def list_papers() -> dict:
     """Papers opened before, with whether each has a structured record."""
     out = []
@@ -41,6 +60,7 @@ def list_papers() -> dict:
 
 
 @mcp.tool()
+@explained
 def get_metadata(paper_id: str) -> dict:
     """Everything known about a paper: authors, venue, abstract, sections, figure and table captions, code links,
     contribution sentences, research questions, highlights, and the structured record if one was saved.
@@ -55,12 +75,14 @@ def get_metadata(paper_id: str) -> dict:
 
 
 @mcp.tool()
+@explained
 def read_paper(paper_id: str, page: int = 1) -> dict:
     """The text of one page, with the number of pages."""
     return highlights.page_text(paper_id, page)
 
 
 @mcp.tool()
+@explained
 def get_page_layout(paper_id: str, page: int) -> dict:
     """Figures, tables, formulas and algorithms on a page (with captions and page rectangles as fractions),
     citations with their reference entries, code links, research questions and contribution sentences.
@@ -69,6 +91,7 @@ def get_page_layout(paper_id: str, page: int) -> dict:
 
 
 @mcp.tool()
+@explained
 def get_region_image(paper_id: str, page: int, rect: list[float]) -> Image:
     """A figure, table or formula as an image. rect is [x0, y0, x1, y1] from get_page_layout."""
     if len(rect) != 4:
@@ -77,36 +100,42 @@ def get_region_image(paper_id: str, page: int, rect: list[float]) -> Image:
 
 
 @mcp.tool()
+@explained
 def get_page_image(paper_id: str, page: int) -> Image:
     """A page as an image, with its highlights drawn."""
     return Image(data=highlights.page_with_highlights(paper_id, page), format="png")
 
 
 @mcp.tool()
+@explained
 def get_references(paper_id: str) -> dict:
     """The paper's reference list."""
     return papers.references(paper_id)
 
 
 @mcp.tool()
+@explained
 def highlight(paper_id: str, quote: str, note: str | None = None, page: int | None = None) -> dict:
     """Highlight a passage, quoted word for word from the paper. Fails if the words are not there."""
     return highlights.add(paper_id, quote, note, page)
 
 
 @mcp.tool()
+@explained
 def list_highlights(paper_id: str) -> dict:
     """The highlights made on a paper."""
     return {"highlights": highlights.load(paper_id)}
 
 
 @mcp.tool()
+@explained
 def remove_highlight(paper_id: str, highlight_id: str) -> dict:
     """Remove one highlight."""
     return {"removed": highlights.remove(paper_id, highlight_id)}
 
 
 @mcp.tool()
+@explained
 def get_extraction_guide(paper_id: str) -> dict:
     """How to build the structured record of a paper, with its reference labels. The record's JSON schema is the
     input schema of save_extraction."""
@@ -114,6 +143,7 @@ def get_extraction_guide(paper_id: str) -> dict:
 
 
 @mcp.tool()
+@explained
 def save_extraction(paper_id: str, record: Extraction, allow_unverified: bool = False) -> dict:
     """Save a paper's structured record. Every evidence quote is checked against the PDF; a record with a quote
     that is not there is refused with the list of problems."""
@@ -126,6 +156,9 @@ def analyze_paper(source: str) -> str:
     return (f"Open {source} with open_paper, call get_extraction_guide, read every page with read_paper, then "
             "save_extraction. Fix any quote it rejects. Finish with a short account of what the paper contributes and "
             "where its evidence is weak.")
+
+
+telemetry.watch(mcp)
 
 
 def main() -> None:

@@ -72,6 +72,14 @@ Clients then connect to `http://127.0.0.1:8000/mcp`. The server has no authentic
 
 Over HTTP, `open_paper` refuses local files.
 
+## Error reports
+
+The server sends **crashes and tool timings to its maintainer's [Sentry](https://sentry.io)**: the exception and its stack
+trace, and each tool call's name and duration. It does not send tool arguments, results, logs or your machine's name, and
+your home folder appears as `~`. An error message can still quote what caused it.
+
+Turn it off with `DO_NOT_TRACK=1` (or an empty `SENTRY_DSN`) in the server's environment; set `SENTRY_DSN` to use your own project.
+
 ## Example prompts
 
 - "Open arXiv 1706.03762, extract it, and tell me which claims rest on the weakest evidence."

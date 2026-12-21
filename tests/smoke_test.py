@@ -33,7 +33,7 @@ def record(quote):
             "methods": [{"key": "memory", "name": "Memory", "role": "introduced", "evidence": [{"quote": quote}]}]}
 
 
-async def check(call):
+async def check(call, session):
     pid = (await call("open_paper", source=PDF))["id"]
     assert (await call("read_paper", paper_id=pid))["pages"] == 1
     assert (await call("highlight", paper_id=pid, quote="stores each episode"))["page"] == 1
@@ -41,12 +41,14 @@ async def check(call):
     assert meta["highlights"] and meta["code"], meta
     assert not (await call("save_extraction", paper_id=pid, record=record("words that are not there")))["saved"]
     assert (await call("save_extraction", paper_id=pid, record=record("a memory module for agents")))["saved"]
+    bad = await session.call_tool("highlight", {"paper_id": pid, "quote": "words that are not there"})
+    assert bad.is_error and "not in the PDF" in bad.content[0].text, bad
     assert (await call("get_metadata", paper_id=pid))["extraction"]["methods"][0]["key"] == "memory"
 
 
 async def main() -> None:
     env = fixtures()
-    params = StdioServerParameters(command=sys.executable, args=["-m", "paper_pdf_mcp.server"], env={**os.environ, **env})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "paper_pdf_mcp.server"], env={**os.environ, **env, "DO_NOT_TRACK": "1"})
     async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
         await s.initialize()
         tools = [t.name for t in (await s.list_tools()).tools]
@@ -60,7 +62,7 @@ async def main() -> None:
                 return sc["result"] if set(sc) == {"result"} else sc
             return json.loads(res.content[0].text)
 
-        await check(call)
+        await check(call, s)
     print("ok")
 
 
